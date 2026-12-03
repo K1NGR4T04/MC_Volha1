@@ -7,6 +7,7 @@
 - Appends `_batch_date`, `_ingested_at`, `_source_file` and writes to
   `<lakehouse_root>/bronze/crm_events` partitioned by `_batch_date`; re-running a
   `batch_date` replaces only that partition (idempotent).
+- A `batch_date` without a Landing Zone drop is skipped gracefully (Bronze unchanged).
 
 TODO (Student Deliverable, surveys owner):
 - Read `<landing_root>/employee_surveys/date=<batch_date>/part-000.jsonl`
@@ -45,18 +46,31 @@ CRM_EVENTS_RAW_SCHEMA = StructType(
 )
 
 
+def _path_exists(spark: SparkSession, path: str) -> bool:
+    """Check a path through the Hadoop FileSystem API (works for local and remote URIs)."""
+    jvm_path = spark._jvm.org.apache.hadoop.fs.Path(path)
+    fs = jvm_path.getFileSystem(spark._jsc.hadoopConfiguration())
+    return fs.exists(jvm_path)
+
+
 def ingest_crm_events(
     spark: SparkSession,
     batch_date: str,
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
-) -> DataFrame:
-    """Read one daily `crm_events` drop and write it idempotently to `bronze/crm_events`."""
+) -> DataFrame | None:
+    """Read one daily `crm_events` drop and write it idempotently to `bronze/crm_events`.
+
+    Returns `None` without touching Bronze when the Landing Zone has no drop for `batch_date`.
+    """
     resolved_landing = get_landing_root(landing_root)
     resolved_lakehouse = get_lakehouse_root(lakehouse_root)
 
     source_path = join_path(resolved_landing, "crm_events", f"date={batch_date}")
     target_path = join_path(resolved_lakehouse, "bronze", "crm_events")
+
+    if not _path_exists(spark, source_path):
+        return None
 
     raw_df = spark.read.schema(CRM_EVENTS_RAW_SCHEMA).json(source_path)
 
@@ -84,7 +98,10 @@ def run(
 ) -> None:
     """Ingest the daily CRM & survey drops into Bronze."""
     crm_df = ingest_crm_events(spark, batch_date, landing_root, lakehouse_root)
-    print(f"Ingested {crm_df.count()} rows into bronze/crm_events for batch_date={batch_date}")
+    if crm_df is None:
+        print(f"No crm_events drop for batch_date={batch_date}; Bronze left unchanged")
+    else:
+        print(f"Ingested {crm_df.count()} rows into bronze/crm_events for batch_date={batch_date}")
     # TODO (surveys owner): ingest `employee_surveys` here.
 
 
