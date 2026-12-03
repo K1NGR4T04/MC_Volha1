@@ -33,13 +33,13 @@ CRM `payload` keys per `event_type` (clean, no overlap):
 
 The survey waves are **Wave 1: 2026-01-09 → 01-16** (995 respondents, ~83%) and **Wave 2: 2026-02-20 → 02-27** (959, ~80%). There are no further waves in the dev window.
 
-## 2. `SANITY_CHECKS.md` does not match the data ⚠️
+## 2. `SANITY_CHECKS.md` vs. the data (resolved in upstream v0.3.1) ✅
 
 Totals and distinct-ID counts match the doc exactly. These all match: clients 300, projects 800, employees 16,800, fx 60 rows / 10 partitions, invoices 4,445, orphans 43, open invoices 1,352, CRM 42,507, VIP 19,151 (45.05%), distinct `ts_id` 33,051, `exp_id` 6,552, `survey_id` 746.
 
-Most **anomaly counts are ~2× the documented values** (first 14 days):
+In the original starter, most **anomaly counts were ~2× the documented values** (first 14 days). The instructor's upstream release **v0.3.1** ("revalidate 14-day and 200-day sanity checks against R2 dataset") corrected `SANITY_CHECKS.md`, and every corrected value equals the "Actual" column below. The table is kept as a record of the original mismatch:
 
-| Metric (Days 1–14) | `SANITY_CHECKS.md` | Actual |
+| Metric (Days 1–14) | `SANITY_CHECKS.md` (before v0.3.1) | Actual (= v0.3.1) |
 |---|---:|---:|
 | timesheets raw rows | 34,675 | **36,368** |
 | timesheets extra duplicate rows | 1,624 | **3,317** |
@@ -53,7 +53,7 @@ Most **anomaly counts are ~2× the documented values** (first 14 days):
 | survey answers out of range (−1 / 11) | 18 | **40** |
 | survey answers blank/NULL `written_answer` | 40 | **63** |
 
-The likely cause is that the dataset was regenerated with higher anomaly rates and the doc wasn't updated. **Don't hard-code these doc numbers in tests.** This has been reported to the instructor (TODO: confirm).
+The updated `SANITY_CHECKS.md` can now be used as the reference for 14-day checks. It also adds a 200-day backfill table (section C), which agrees with this profile (for example, 601,497 CRM rows and 4,035 post-termination timesheets). The undocumented issues in section 4 are still not covered by `SANITY_CHECKS.md`.
 
 ## 3. Known upstream issues (confirmed, as described in the assignment)
 

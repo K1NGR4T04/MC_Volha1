@@ -31,7 +31,7 @@ University course project. The team builds a Spark + Delta Lake "lakehouse" for 
 ## Data profile (200 days, 2026-01-01 → 2026-07-19)
 1,200 employees, 300 clients, 800 projects. Rows: employees 240k (full snapshot every day), timesheets 507k, invoices 62k, expenses 101k, fx_rates 142 weekday files (6 pairs each), crm_events 601k, employee_surveys 2,059 (only 2 waves: Jan 9–16 and Feb 20–27).
 
-**SANITY_CHECKS.md is partly wrong.** Totals and distinct-ID counts match (clients 300, projects 800, employees 16,800, fx 60, invoices 4,445, orphans 43, open invoices 1,352, CRM 42,507 with VIP 19,151 = 45.05%, distinct ts_id 33,051, exp_id 6,552, survey_id 746). But most anomaly counts are about **2× the documented value** in the real data (14-day slice):
+**SANITY_CHECKS.md was partly wrong (fixed upstream in v0.3.1; its numbers now equal the "actual" column below).** Totals and distinct-ID counts match (clients 300, projects 800, employees 16,800, fx 60, invoices 4,445, orphans 43, open invoices 1,352, CRM 42,507 with VIP 19,151 = 45.05%, distinct ts_id 33,051, exp_id 6,552, survey_id 746). But most anomaly counts are about **2× the documented value** in the real data (14-day slice):
 | metric | doc | actual |
 |---|---|---|
 | timesheets rows | 34,675 | 36,368 |
@@ -40,7 +40,7 @@ University course project. The team builds a Spark + Delta Lake "lakehouse" for 
 | credit notes | 232 | 455 |
 | expenses rows | 6,894 | 7,191 |
 | surveys rows / out-of-range / blank written_answer | 760 / 18 / 40 | 787 / 40 / 63 |
-The dataset was probably regenerated without updating the doc. Tell the prof, and don't hard-code the doc numbers in tests.
+The instructor revalidated the doc in upstream v0.3.1, so `SANITY_CHECKS.md` is now the correct reference.
 
 **Known issues (as the spec says):**
 - Timesheets: dups (some IDs ×3), and near-dups differ only in `hours` (≤1.5 h). Hours range −8 to 49.25. 4,035 post-termination ("zombie") rows over 200 days, but 0 in the first 14 days.
@@ -63,7 +63,7 @@ The dataset was probably regenerated without updating the doc. Tell the prof, an
 - Work on branches and open PRs so each member's work shows up in GitHub.
 
 ## Open next steps
-- Confirm with the prof what "Phase 0" means and report the SANITY_CHECKS mismatch, plus the two setup gotchas (`R2_PREFIX`, `spark-submit` path).
+- Confirm with the prof what "Phase 0" means and report the two setup gotchas (`R2_PREFIX`, `spark-submit` path). The SANITY_CHECKS mismatch is resolved in upstream v0.3.1.
 - Agree on the role split (HR / Finance / CRM+surveys / Gold+dashboard / Airflow+DQ+CI+skills).
 - Data profile is in `docs/DATA_PROFILE.md`.
 - Start Silver/other work per the team's decision (Bronze skipped for now).
