@@ -1,18 +1,7 @@
-"""Bronze ingestion skeleton for Finance domain (`fx_rates`, `invoices`, `expenses`).
+﻿"""Bronze ingestion for Finance domain (`fx_rates`, `invoices`, `expenses`).
 
-TODO (Student Deliverable):
-1. Read daily Hive-partitioned files for `batch_date`:
-   - `<landing_root>/fx_rates/date=<batch_date>/part-000.json`
-     IMPORTANT: `fx_rates` is delivered on **weekdays only** (no Saturday/Sunday
-     files). Handle missing weekend `fx_rates` partitions gracefully without failing!
-   - `<landing_root>/invoices/date=<batch_date>/part-000.jsonl`
-     Keep raw `issued_at` and `paid_at` strings (ISO & `DD.MM.YYYY`) unchanged in Bronze.
-   - `<landing_root>/expenses/date=<batch_date>/part-000.csv`
-2. Append `_batch_date`, `_ingested_at`, `_source_file`.
-3. Write idempotently partitioned by `_batch_date` to `bronze/fx_rates`,
-   `bronze/invoices`, and `bronze/expenses`.
-
-Reference: `docs/STUDENT_ASSIGNMENT.md` (Sections 3.4, 4.2.A) and `docs/SANITY_CHECKS.md`.
+`fx_rates` is delivered on weekdays only, so a missing weekend file is skipped,
+not treated as a failure. `issued_at` / `paid_at` stay raw strings in Bronze.
 """
 
 from __future__ import annotations
@@ -20,8 +9,33 @@ from __future__ import annotations
 import argparse
 
 from pyspark.sql import SparkSession
+from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 
+from spark_jobs.common.bronze_io import all_string_schema, ingest_daily
 from spark_jobs.common.spark_session import get_spark_session
+
+FX_SCHEMA = StructType(
+    [
+        StructField("rate_date", StringType()),
+        StructField("currency_from", StringType()),
+        StructField("currency_to", StringType()),
+        StructField("rate", DoubleType()),
+    ]
+)
+INVOICES_SCHEMA = StructType(
+    [
+        StructField("inv_id", StringType()),
+        StructField("client_id", StringType()),
+        StructField("project_id", StringType()),
+        StructField("amount", DoubleType()),
+        StructField("currency", StringType()),
+        StructField("issued_at", StringType()),
+        StructField("paid_at", StringType()),
+    ]
+)
+EXPENSES_SCHEMA = all_string_schema(
+    "exp_id", "department", "category", "amount", "currency", "expense_date"
+)
 
 
 def run(
@@ -30,8 +44,18 @@ def run(
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
 ) -> None:
-    """TODO: Implement Bronze ingestion for `fx_rates`, `invoices`, and `expenses`."""
-    raise NotImplementedError("TODO: Implement Bronze Finance ingestion.")
+    common = dict(batch_date=batch_date, landing_root=landing_root, lakehouse_root=lakehouse_root)
+    ingest_daily(
+        spark, table="fx_rates", fmt="json", ext="json", schema=FX_SCHEMA,
+        options={"multiLine": "true"}, skip_if_missing=True, **common,
+    )
+    ingest_daily(
+        spark, table="invoices", fmt="json", ext="jsonl", schema=INVOICES_SCHEMA, **common
+    )
+    ingest_daily(
+        spark, table="expenses", fmt="csv", ext="csv", schema=EXPENSES_SCHEMA,
+        options={"header": "true"}, **common,
+    )
 
 
 def parse_args() -> argparse.Namespace:

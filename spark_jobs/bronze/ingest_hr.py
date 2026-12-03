@@ -1,17 +1,4 @@
-"""Bronze ingestion skeleton for HR domain (`employees` CSV and `timesheets` Parquet).
-
-TODO (Student Deliverable):
-1. Read daily Hive-partitioned files for `batch_date`:
-   - `<landing_root>/employees/date=<batch_date>/part-000.csv`
-   - `<landing_root>/timesheets/date=<batch_date>/part-000.parquet`
-2. Preserve raw values with zero lossy transformations.
-3. Append `_batch_date`, `_ingested_at`, `_source_file`.
-4. Write idempotently partitioned by `_batch_date` (replace only `batch_date`
-   via `replaceWhere` or Delta `delete` + `append`) to `bronze/employees` and
-   `bronze/timesheets`.
-
-Reference: `docs/STUDENT_ASSIGNMENT.md` (Sections 3.2, 4.2.A) and `docs/SANITY_CHECKS.md`.
-"""
+﻿"""Bronze ingestion for HR domain (`employees` CSV and `timesheets` Parquet)."""
 
 from __future__ import annotations
 
@@ -19,7 +6,14 @@ import argparse
 
 from pyspark.sql import SparkSession
 
+from spark_jobs.common.bronze_io import all_string_schema, ingest_daily
 from spark_jobs.common.spark_session import get_spark_session
+
+EMPLOYEES_SCHEMA = all_string_schema(
+    "emp_id", "full_name", "department", "role", "seniority_level", "hourly_rate_eur",
+    "hire_date", "last_promotion_date", "work_mode", "distance_km", "manager_id",
+    "is_active", "termination_date", "churn_type", "snapshot_date",
+)
 
 
 def run(
@@ -28,8 +22,12 @@ def run(
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
 ) -> None:
-    """TODO: Implement Bronze ingestion for `employees` and `timesheets`."""
-    raise NotImplementedError("TODO: Implement Bronze HR ingestion for employees and timesheets.")
+    common = dict(batch_date=batch_date, landing_root=landing_root, lakehouse_root=lakehouse_root)
+    ingest_daily(
+        spark, table="employees", fmt="csv", ext="csv",
+        schema=EMPLOYEES_SCHEMA, options={"header": "true"}, **common,
+    )
+    ingest_daily(spark, table="timesheets", fmt="parquet", ext="parquet", **common)
 
 
 def parse_args() -> argparse.Namespace:

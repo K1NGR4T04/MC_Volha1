@@ -1,25 +1,25 @@
-"""Bronze ingestion skeleton for `projects` and `survey_questions` (full-load reference datasets).
-
-TODO (Student Deliverable):
-1. Ingest `<landing_root>/projects/projects.csv` (header=True, explicit schema:
-   `project_id`, `client_id`, `budget_eur`, `status`).
-2. Ingest `<landing_root>/survey_questions/survey_questions.json` (multiline JSON array
-   of 10 question definitions: `question_id`, `dimension`, `scale_min`, `scale_max`,
-   `prompt_text`).
-3. Append standardized Bronze metadata (`_batch_date`, `_ingested_at`, `_source_file`).
-4. Write idempotently to `<lakehouse_root>/bronze/projects` and
-   `<lakehouse_root>/bronze/survey_questions` (Delta Lake).
-
-Reference: `docs/STUDENT_ASSIGNMENT.md` (Sections 3.1, 3.3, 4.2.A) and `docs/SANITY_CHECKS.md`.
-"""
+﻿"""Bronze ingestion for full-load reference data (`projects`, `survey_questions`)."""
 
 from __future__ import annotations
 
 import argparse
 
 from pyspark.sql import SparkSession
+from pyspark.sql.types import IntegerType, StringType, StructField, StructType
 
+from spark_jobs.common.bronze_io import all_string_schema, ingest_full
 from spark_jobs.common.spark_session import get_spark_session
+
+PROJECTS_SCHEMA = all_string_schema("project_id", "client_id", "budget_eur", "status")
+QUESTIONS_SCHEMA = StructType(
+    [
+        StructField("question_id", StringType()),
+        StructField("dimension", StringType()),
+        StructField("scale_min", IntegerType()),
+        StructField("scale_max", IntegerType()),
+        StructField("prompt_text", StringType()),
+    ]
+)
 
 
 def run(
@@ -28,9 +28,14 @@ def run(
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
 ) -> None:
-    """TODO: Implement Bronze ingestion for `projects` and `survey_questions`."""
-    raise NotImplementedError(
-        "TODO: Implement Bronze ingestion for projects & survey_questions (see ingest_clients.py)."
+    common = dict(batch_date=batch_date, landing_root=landing_root, lakehouse_root=lakehouse_root)
+    ingest_full(
+        spark, table="projects", relative_file="projects.csv", fmt="csv",
+        schema=PROJECTS_SCHEMA, options={"header": "true"}, **common,
+    )
+    ingest_full(
+        spark, table="survey_questions", relative_file="survey_questions.json", fmt="json",
+        schema=QUESTIONS_SCHEMA, options={"multiLine": "true"}, **common,
     )
 
 
