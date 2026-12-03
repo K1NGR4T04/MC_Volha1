@@ -6,6 +6,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from spark_jobs.bronze.ingest_crm_surveys import ingest_crm_events
 from spark_jobs.common.spark_session import join_path
 
@@ -131,17 +133,21 @@ def test_ingest_crm_events_keeps_raw_payload_and_timestamp(spark, tmp_path: Path
         assert row["client_id"] == event["client_id"]
 
 
-def test_ingest_crm_events_missing_drop_leaves_bronze_unchanged(spark, tmp_path: Path) -> None:
+def test_ingest_crm_events_missing_drop_fails_and_leaves_bronze_unchanged(
+    spark, tmp_path: Path
+) -> None:
     landing_root = tmp_path / "landing"
     lakehouse_root = tmp_path / "lakehouse"
     bronze_path = join_path(str(lakehouse_root), "bronze", "crm_events")
 
-    assert _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01") is None
+    with pytest.raises(FileNotFoundError, match="batch_date=2026-01-01"):
+        _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
     assert not Path(bronze_path).exists()
 
     _write_crm_events_jsonl(landing_root, "2026-01-01", CRM_EVENTS_DAY_1)
     _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
 
-    assert _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-03") is None
+    with pytest.raises(FileNotFoundError, match="batch_date=2026-01-03"):
+        _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-03")
     bronze_df = spark.read.format("delta").load(bronze_path)
     assert bronze_df.count() == len(CRM_EVENTS_DAY_1)
