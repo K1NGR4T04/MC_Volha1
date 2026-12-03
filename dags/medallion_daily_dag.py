@@ -91,6 +91,14 @@ with DAG(
                 '--batch-date "{{ ds }}" --run-id "{{ run_id }}"'
             ),
         )
+        transform_projects = BashOperator(
+            task_id="transform_projects",
+            bash_command=(
+                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
+                "/opt/workspace/spark_jobs/silver/transform_projects.py "
+                '--batch-date "{{ ds }}" --run-id "{{ run_id }}"'
+            ),
+        )
         # TODO: Replace placeholders with actual Silver PySpark tasks.
         transform_employees_scd2_todo = EmptyOperator(task_id="transform_employees_scd2_todo")
         transform_fx_rates_todo = EmptyOperator(task_id="transform_fx_rates_todo")
@@ -104,6 +112,8 @@ with DAG(
         transform_employees_scd2_todo >> transform_timesheets_todo
         transform_fx_rates_todo >> transform_invoices_expenses_todo
         transform_clients >> transform_crm_events_todo
+        # Projects need clients (FK check); invoices need projects (orphan quarantine).
+        transform_clients >> transform_projects >> transform_invoices_expenses_todo
 
     # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).
     dq_silver_gate = EmptyOperator(task_id="dq_silver_gate")
