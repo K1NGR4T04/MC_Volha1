@@ -6,6 +6,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from spark_jobs.bronze.ingest_crm_surveys import ingest_crm_events
 from spark_jobs.common.spark_session import join_path
 
@@ -131,17 +133,62 @@ def test_ingest_crm_events_keeps_raw_payload_and_timestamp(spark, tmp_path: Path
         assert row["client_id"] == event["client_id"]
 
 
-def test_ingest_crm_events_missing_drop_leaves_bronze_unchanged(spark, tmp_path: Path) -> None:
+def test_ingest_crm_events_missing_drop_fails_and_leaves_bronze_unchanged(
+    spark, tmp_path: Path
+) -> None:
     landing_root = tmp_path / "landing"
     lakehouse_root = tmp_path / "lakehouse"
     bronze_path = join_path(str(lakehouse_root), "bronze", "crm_events")
 
-    assert _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01") is None
+    with pytest.raises(FileNotFoundError, match="batch_date=2026-01-01"):
+        _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
     assert not Path(bronze_path).exists()
 
     _write_crm_events_jsonl(landing_root, "2026-01-01", CRM_EVENTS_DAY_1)
     _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
 
-    assert _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-03") is None
+    with pytest.raises(FileNotFoundError, match="batch_date=2026-01-03"):
+        _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-03")
     bronze_df = spark.read.format("delta").load(bronze_path)
     assert bronze_df.count() == len(CRM_EVENTS_DAY_1)
+
+
+def test_ingest_crm_events_keeps_malformed_lines_in_corrupt_record(spark, tmp_path: Path) -> None:
+    landing_root = tmp_path / "landing"
+    lakehouse_root = tmp_path / "lakehouse"
+    broken_line = '{"event_id":"EVT-BROKEN","client_id":"CLI_0002","payload":{"path":'
+    day_dir = landing_root / "crm_events" / "date=2026-01-01"
+    day_dir.mkdir(parents=True)
+    lines = [json.dumps(event) for event in CRM_EVENTS_DAY_1] + [broken_line]
+    (day_dir / "part-000.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
+
+    bronze_df = spark.read.format("delta").load(
+        join_path(str(lakehouse_root), "bronze", "crm_events")
+    )
+    assert bronze_df.count() == len(CRM_EVENTS_DAY_1) + 1
+
+    corrupt_rows = bronze_df.filter("_corrupt_record IS NOT NULL").collect()
+    assert len(corrupt_rows) == 1
+    assert corrupt_rows[0]["_corrupt_record"] == broken_line
+    # Spark may fill fields parsed before the break (here event_id), so Silver must
+    # quarantine on `_corrupt_record IS NOT NULL`, not on NULL columns.
+    assert corrupt_rows[0]["_batch_date"] == date(2026, 1, 1)
+
+    valid_rows = bronze_df.filter("_corrupt_record IS NULL")
+    assert {row["event_id"] for row in valid_rows.collect()} == {
+        event["event_id"] for event in CRM_EVENTS_DAY_1
+    }
+
+
+def test_ingest_crm_events_empty_drop_fails(spark, tmp_path: Path) -> None:
+    landing_root = tmp_path / "landing"
+    lakehouse_root = tmp_path / "lakehouse"
+    day_dir = landing_root / "crm_events" / "date=2026-01-01"
+    day_dir.mkdir(parents=True)
+    (day_dir / "part-000.jsonl").write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Empty crm_events drop"):
+        _ingest_crm(spark, landing_root, lakehouse_root, "2026-01-01")
+    assert not Path(join_path(str(lakehouse_root), "bronze", "crm_events")).exists()

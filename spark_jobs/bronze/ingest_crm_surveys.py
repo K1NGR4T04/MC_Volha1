@@ -7,7 +7,10 @@
 - Appends `_batch_date`, `_ingested_at`, `_source_file` and writes to
   `<lakehouse_root>/bronze/crm_events` partitioned by `_batch_date`; re-running a
   `batch_date` replaces only that partition (idempotent).
-- A `batch_date` without a Landing Zone drop is skipped gracefully (Bronze unchanged).
+- Malformed JSON lines are kept as raw text in `_corrupt_record` (no silent data loss);
+  Silver quarantines them.
+- `crm_events` is a mandatory daily table: a missing or empty drop fails the task
+  (assignment 4.3, hard check "non-empty daily partitions"), Bronze stays unchanged.
 
 TODO (Student Deliverable, surveys owner):
 - Read `<landing_root>/employee_surveys/date=<batch_date>/part-000.jsonl`
@@ -33,6 +36,8 @@ from spark_jobs.common.spark_session import (
     join_path,
 )
 
+CORRUPT_RECORD_COLUMN = "_corrupt_record"
+
 # `payload` is declared as a string, so Spark keeps the nested object as raw JSON text
 # instead of inferring a struct that would differ per `event_type`.
 CRM_EVENTS_RAW_SCHEMA = StructType(
@@ -42,6 +47,9 @@ CRM_EVENTS_RAW_SCHEMA = StructType(
         StructField("event_type", StringType(), nullable=True),
         StructField("timestamp", StringType(), nullable=True),
         StructField("payload", StringType(), nullable=True),
+        # A malformed JSON line is kept whole here (other columns NULL) instead of being
+        # silently turned into an all-NULL row; Silver quarantines it.
+        StructField(CORRUPT_RECORD_COLUMN, StringType(), nullable=True),
     ]
 )
 
@@ -58,10 +66,11 @@ def ingest_crm_events(
     batch_date: str,
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
-) -> DataFrame | None:
+) -> DataFrame:
     """Read one daily `crm_events` drop and write it idempotently to `bronze/crm_events`.
 
-    Returns `None` without touching Bronze when the Landing Zone has no drop for `batch_date`.
+    Raises `FileNotFoundError` when the Landing Zone has no drop for `batch_date` and
+    `ValueError` when the drop is empty; Bronze is not touched in either case.
     """
     resolved_landing = get_landing_root(landing_root)
     resolved_lakehouse = get_lakehouse_root(lakehouse_root)
@@ -70,9 +79,16 @@ def ingest_crm_events(
     target_path = join_path(resolved_lakehouse, "bronze", "crm_events")
 
     if not _path_exists(spark, source_path):
-        return None
+        raise FileNotFoundError(f"No crm_events drop for batch_date={batch_date}: {source_path}")
 
-    raw_df = spark.read.schema(CRM_EVENTS_RAW_SCHEMA).json(source_path)
+    raw_df = (
+        spark.read.schema(CRM_EVENTS_RAW_SCHEMA)
+        .option("mode", "PERMISSIVE")
+        .option("columnNameOfCorruptRecord", CORRUPT_RECORD_COLUMN)
+        .json(source_path)
+    )
+    if raw_df.isEmpty():
+        raise ValueError(f"Empty crm_events drop for batch_date={batch_date}: {source_path}")
 
     bronze_df = (
         raw_df.withColumn("_batch_date", F.to_date(F.lit(batch_date)))
@@ -84,6 +100,7 @@ def ingest_crm_events(
         bronze_df.write.format("delta")
         .mode("overwrite")
         .partitionBy("_batch_date")
+        .option("mergeSchema", "true")
         .option("replaceWhere", f"_batch_date = '{batch_date}'")
         .save(target_path)
     )
@@ -98,10 +115,22 @@ def run(
 ) -> None:
     """Ingest the daily CRM & survey drops into Bronze."""
     crm_df = ingest_crm_events(spark, batch_date, landing_root, lakehouse_root)
-    if crm_df is None:
-        print(f"No crm_events drop for batch_date={batch_date}; Bronze left unchanged")
-    else:
-        print(f"Ingested {crm_df.count()} rows into bronze/crm_events for batch_date={batch_date}")
+    print(f"Ingested {crm_df.count()} rows into bronze/crm_events for batch_date={batch_date}")
+
+    # Spark refuses queries on raw JSON that touch only the corrupt-record column,
+    # so count malformed lines from the written Delta partition.
+    target_path = join_path(get_lakehouse_root(lakehouse_root), "bronze", "crm_events")
+    corrupt_count = (
+        spark.read.format("delta")
+        .load(target_path)
+        .filter(F.col("_batch_date") == F.to_date(F.lit(batch_date)))
+        .filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
+        .count()
+    )
+    if corrupt_count:
+        print(
+            f"WARNING: {corrupt_count} malformed crm_events lines kept in {CORRUPT_RECORD_COLUMN}"
+        )
     # TODO (surveys owner): ingest `employee_surveys` here.
 
 
