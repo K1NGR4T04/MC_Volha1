@@ -1,4 +1,4 @@
-﻿"""Bronze ingestion for Finance domain (`fx_rates`, `invoices`, `expenses`).
+"""Bronze ingestion for Finance domain (`fx_rates`, `invoices`, `expenses`).
 
 `fx_rates` is delivered on weekdays only, so a missing weekend file is skipped,
 not treated as a failure. `issued_at` / `paid_at` stay raw strings in Bronze.
@@ -46,15 +46,24 @@ def run(
 ) -> None:
     common = dict(batch_date=batch_date, landing_root=landing_root, lakehouse_root=lakehouse_root)
     ingest_daily(
-        spark, table="fx_rates", fmt="json", ext="json", schema=FX_SCHEMA,
-        options={"multiLine": "true"}, skip_if_missing=True, **common,
+        spark,
+        table="fx_rates",
+        fmt="json",
+        ext="json",
+        schema=FX_SCHEMA,
+        options={"multiLine": "true"},
+        skip_if_missing=True,
+        **common,
     )
+    ingest_daily(spark, table="invoices", fmt="json", ext="jsonl", schema=INVOICES_SCHEMA, **common)
     ingest_daily(
-        spark, table="invoices", fmt="json", ext="jsonl", schema=INVOICES_SCHEMA, **common
-    )
-    ingest_daily(
-        spark, table="expenses", fmt="csv", ext="csv", schema=EXPENSES_SCHEMA,
-        options={"header": "true"}, **common,
+        spark,
+        table="expenses",
+        fmt="csv",
+        ext="csv",
+        schema=EXPENSES_SCHEMA,
+        options={"header": "true"},
+        **common,
     )
 
 
