@@ -53,6 +53,12 @@ with DAG(
     max_active_runs=1,
     tags=["lakehouse", "medallion", "spark"],
 ) as dag:
+    # Cap each Spark app so parallel tasks do not starve the 2-core / 2 GB spark-worker.
+    SPARK_SUBMIT = (
+        'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
+        "--conf spark.cores.max=1 --conf spark.executor.memory=512m"
+    )
+
     # TODO (Student Deliverable): Extend landing file checks to validate daily batch
     # partitions for `employees`, `timesheets`, `invoices`, `expenses`, `crm_events`,
     # and weekday-only `fx_rates` (skipping Saturdays/Sundays).
@@ -68,8 +74,8 @@ with DAG(
         ingest_clients = BashOperator(
             task_id="ingest_clients",
             bash_command=(
-                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
-                '/opt/workspace/spark_jobs/bronze/ingest_clients.py --batch-date "{{ ds }}"'
+                f"{SPARK_SUBMIT} /opt/workspace/spark_jobs/bronze/ingest_clients.py "
+                '--batch-date "{{ ds }}"'
             ),
         )
         # TODO: Replace these placeholders with BashOperator / SparkSubmitOperator tasks.
@@ -86,16 +92,14 @@ with DAG(
         transform_clients = BashOperator(
             task_id="transform_clients",
             bash_command=(
-                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
-                "/opt/workspace/spark_jobs/silver/transform_clients.py "
+                f"{SPARK_SUBMIT} /opt/workspace/spark_jobs/silver/transform_clients.py "
                 '--batch-date "{{ ds }}" --run-id "{{ run_id }}"'
             ),
         )
         transform_projects = BashOperator(
             task_id="transform_projects",
             bash_command=(
-                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
-                "/opt/workspace/spark_jobs/silver/transform_projects.py "
+                f"{SPARK_SUBMIT} /opt/workspace/spark_jobs/silver/transform_projects.py "
                 '--batch-date "{{ ds }}" --run-id "{{ run_id }}"'
             ),
         )
@@ -110,10 +114,9 @@ with DAG(
         transform_surveys_todo = EmptyOperator(task_id="transform_surveys_todo")
 
         transform_employees_scd2_todo >> transform_timesheets_todo
-        transform_fx_rates_todo >> transform_invoices_expenses_todo
+        # Invoices need projects (orphan quarantine) and FX rates (EUR conversion).
+        [transform_fx_rates_todo, transform_projects] >> transform_invoices_expenses_todo
         transform_clients >> transform_crm_events_todo
-        # Projects need clients (FK check); invoices need projects (orphan quarantine).
-        transform_clients >> transform_projects >> transform_invoices_expenses_todo
 
     # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).
     dq_silver_gate = EmptyOperator(task_id="dq_silver_gate")
