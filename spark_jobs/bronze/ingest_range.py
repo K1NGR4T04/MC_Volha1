@@ -1,4 +1,4 @@
-﻿"""Run all Bronze ingestion jobs for a date range in a single Spark session.
+"""Run all Bronze ingestion jobs for a date range in a single Spark session.
 
 Idempotent: every daily write replaces only its own `_batch_date`, so re-running
 a range (or part of it) never duplicates rows.
