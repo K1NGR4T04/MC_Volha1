@@ -75,7 +75,7 @@ def ingest_crm_events(
     resolved_landing = get_landing_root(landing_root)
     resolved_lakehouse = get_lakehouse_root(lakehouse_root)
 
-    source_path = join_path(resolved_landing, "crm_events", f"date={batch_date}")
+    source_path = join_path(resolved_landing, "crm_events", f"date={batch_date}", "part-000.jsonl")
     target_path = join_path(resolved_lakehouse, "bronze", "crm_events")
 
     if not _path_exists(spark, source_path):
